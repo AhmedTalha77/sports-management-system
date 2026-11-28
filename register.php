@@ -10,7 +10,6 @@ if (isset($_POST['register'])) {
     $role = $_POST['role'];
     $code = bin2hex(random_bytes(16));
 
-    // আগে থেকে এই ইমেইল আছে কি না চেক করা হচ্ছে
     $check = mysqli_query($conn, "SELECT id FROM users WHERE email='$email'");
     if (mysqli_num_rows($check) > 0) {
         $msg = "<div class='alert alert-danger'>This email is already registered! Please <a href='login.php'>Login here</a>.</div>";

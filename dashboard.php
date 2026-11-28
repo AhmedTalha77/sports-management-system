@@ -9,7 +9,7 @@ $user_id = $_SESSION['user_id'];
 $role = $_SESSION['role'];
 $msg = "";
 
-// জয়েন বা অ্যাপ্রুভ করার পর সাকসেস মেসেজ দেখানো
+
 if (isset($_GET['msg'])) {
     if ($_GET['msg'] == 'joined') {
         $msg = "<div class='alert alert-success'>Successfully joined the event!</div>";
@@ -20,7 +20,7 @@ if (isset($_GET['msg'])) {
     }
 }
 
-// Admin নতুন ইভেন্ট যোগ করলে
+
 if (isset($_POST['add_event']) && $role == 'admin') {
     $ename = mysqli_real_escape_string($conn, $_POST['event_name']);
     $stype = mysqli_real_escape_string($conn, $_POST['sport_type']);
@@ -31,7 +31,7 @@ if (isset($_POST['add_event']) && $role == 'admin') {
     exit();
 }
 
-// Player ইভেন্টে জয়েন করলে
+
 if (isset($_GET['join_id']) && $role == 'player') {
     $eid = (int)$_GET['join_id'];
     $check = mysqli_query($conn, "SELECT id FROM registrations WHERE user_id='$user_id' AND event_id='$eid'");
@@ -42,7 +42,7 @@ if (isset($_GET['join_id']) && $role == 'player') {
     exit();
 }
 
-// Admin কোনো প্লেয়ারের রিকোয়েস্ট Approve করলে
+
 if (isset($_GET['approve_id']) && $role == 'admin') {
     $reg_id = (int)$_GET['approve_id'];
     mysqli_query($conn, "UPDATE registrations SET status='approved' WHERE id='$reg_id'");
@@ -52,7 +52,7 @@ if (isset($_GET['approve_id']) && $role == 'admin') {
 
 $events = mysqli_query($conn, "SELECT * FROM events ORDER BY event_date ASC");
 
-// Player কোন কোন ইভেন্টে জয়েন করেছে তার তালিকা বের করা
+
 $joined_events = [];
 if ($role == 'player') {
     $res = mysqli_query($conn, "SELECT event_id, status FROM registrations WHERE user_id='$user_id'");
