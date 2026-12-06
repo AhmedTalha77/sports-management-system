@@ -1,176 +1,440 @@
 <?php
 include 'db.php';
+include 'mail_config.php';
+
 if (!isset($_SESSION['user_id'])) {
     header("Location: login.php");
     exit();
 }
 
 $user_id = $_SESSION['user_id'];
-$role = $_SESSION['role'];
-$msg = "";
+$role    = $_SESSION['role'];
+$name    = $_SESSION['full_name'] ?? 'User';
+$alert   = "";
 
+if ($role === 'admin') {
+    if (isset($_POST['create_event'])) {
+        $event_name = mysqli_real_escape_string($conn, $_POST['event_name']);
+        $event_date = mysqli_real_escape_string($conn, $_POST['event_date']);
+        $venue      = mysqli_real_escape_string($conn, $_POST['venue']);
 
-if (isset($_GET['msg'])) {
-    if ($_GET['msg'] == 'joined') {
-        $msg = "<div class='alert alert-success'>Successfully joined the event!</div>";
-    } elseif ($_GET['msg'] == 'approved') {
-        $msg = "<div class='alert alert-success'>Player registration approved!</div>";
-    } elseif ($_GET['msg'] == 'event_added') {
-        $msg = "<div class='alert alert-success'>New sports event added successfully!</div>";
+        $sql = "INSERT INTO events (event_name, event_date, venue) VALUES ('$event_name', '$event_date', '$venue')";
+        if (mysqli_query($conn, $sql)) {
+            notifyAllPlayers($conn, $event_name, $event_date, $venue);
+            $alert = "Swal.fire('Published!', 'Tournament created & email notifications sent to players.', 'success');";
+        } else {
+            $alert = "Swal.fire('Error!', 'Could not create tournament.', 'error');";
+        }
+    }
+
+    if (isset($_GET['approve_id'])) {
+        $reg_id = intval($_GET['approve_id']);
+        mysqli_query($conn, "UPDATE registrations SET status = 'approved' WHERE id = '$reg_id'");
+        header("Location: dashboard.php");
+        exit();
+    }
+
+    if (isset($_GET['delete_event'])) {
+        $del_id = intval($_GET['delete_event']);
+        mysqli_query($conn, "DELETE FROM events WHERE id = '$del_id'");
+        header("Location: dashboard.php");
+        exit();
+    }
+
+    if (isset($_POST['reply_message'])) {
+        $msg_id = intval($_POST['msg_id']);
+        $reply  = mysqli_real_escape_string($conn, $_POST['admin_reply']);
+        mysqli_query($conn, "UPDATE messages SET admin_reply = '$reply', status = 'Replied' WHERE id = '$msg_id'");
+        $alert = "Swal.fire('Sent!', 'Reply has been sent to the player.', 'success');";
     }
 }
 
-
-if (isset($_POST['add_event']) && $role == 'admin') {
-    $ename = mysqli_real_escape_string($conn, $_POST['event_name']);
-    $stype = mysqli_real_escape_string($conn, $_POST['sport_type']);
-    $edate = $_POST['event_date'];
-    $venue = mysqli_real_escape_string($conn, $_POST['venue']);
-    mysqli_query($conn, "INSERT INTO events (event_name, sport_type, event_date, venue) VALUES ('$ename', '$stype', '$edate', '$venue')");
-    header("Location: dashboard.php?msg=event_added");
-    exit();
-}
-
-
-if (isset($_GET['join_id']) && $role == 'player') {
-    $eid = (int)$_GET['join_id'];
-    $check = mysqli_query($conn, "SELECT id FROM registrations WHERE user_id='$user_id' AND event_id='$eid'");
+if ($role === 'player' && isset($_GET['join_event'])) {
+    $event_id = intval($_GET['join_event']);
+    $check = mysqli_query($conn, "SELECT * FROM registrations WHERE user_id = '$user_id' AND event_id = '$event_id'");
     if (mysqli_num_rows($check) == 0) {
-        mysqli_query($conn, "INSERT INTO registrations (user_id, event_id) VALUES ('$user_id', '$eid')");
-    }
-    header("Location: dashboard.php?msg=joined");
-    exit();
-}
-
-
-if (isset($_GET['approve_id']) && $role == 'admin') {
-    $reg_id = (int)$_GET['approve_id'];
-    mysqli_query($conn, "UPDATE registrations SET status='approved' WHERE id='$reg_id'");
-    header("Location: dashboard.php?msg=approved");
-    exit();
-}
-
-$events = mysqli_query($conn, "SELECT * FROM events ORDER BY event_date ASC");
-
-
-$joined_events = [];
-if ($role == 'player') {
-    $res = mysqli_query($conn, "SELECT event_id, status FROM registrations WHERE user_id='$user_id'");
-    while ($r = mysqli_fetch_assoc($res)) {
-        $joined_events[$r['event_id']] = $r['status'];
+        mysqli_query($conn, "INSERT INTO registrations (user_id, event_id, status) VALUES ('$user_id', '$event_id', 'pending')");
+        $alert = "Swal.fire('Request Sent!', 'Waiting for Admin approval.', 'success');";
+    } else {
+        $alert = "Swal.fire('Already Joined', 'You already requested to join this tournament.', 'info');";
     }
 }
 ?>
+
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-    <title>Dashboard - Sports Management</title>
+    <meta charset="UTF-8">
+    <title>Dashboard - Sports Management System</title>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+ <style>
+        body { font-family: 'Plus Jakarta Sans', sans-serif; background-color: #f4f6fb; color: #1e293b; }
+        h1, h2, h3, h4, h5, .navbar-brand { font-family: 'Outfit', sans-serif; letter-spacing: 0.3px; }
+        .navbar { background: linear-gradient(90deg, #1e1b4b, #312e81); }
+        .avatar-circle {
+            width: 36px; height: 36px; border-radius: 50%;
+            background: #6366f1; color: white; font-weight: 600;
+            display: inline-flex; align-items: center; justify-content: center;
+        }
+        .kpi-card { border: none; border-radius: 16px; color: white; transition: 0.25s; }
+        .kpi-card:hover { transform: translateY(-4px); }
+        .bg-grad-blue   { background: linear-gradient(135deg, #4f46e5, #7c3aed); }
+        .bg-grad-green  { background: linear-gradient(135deg, #059669, #10b981); }
+        .bg-grad-orange { background: linear-gradient(135deg, #d97706, #f59e0b); }
+        .bg-grad-red    { background: linear-gradient(135deg, #dc2626, #ef4444); }
+        .card-modern { border: none; border-radius: 16px; box-shadow: 0 4px 16px rgba(0,0,0,0.05); }
+        .card-modern .card-header { border-top-left-radius: 16px; border-top-right-radius: 16px; font-weight: 600; }
+        .pass-ticket { border: 2px dashed #4f46e5; border-radius: 16px; background: #f8fafc; }
+    </style>
 </head>
-<body class="bg-light">
-<nav class="navbar navbar-dark bg-dark px-4">
-    <span class="navbar-brand">Sports Management (<?php echo strtoupper($role); ?>)</span>
-    <div>
-        <span class="text-white me-3">Welcome, <?php echo htmlspecialchars($_SESSION['name']); ?></span>
-        <a href="logout.php" class="btn btn-danger btn-sm">Logout</a>
+<body>
+
+<nav class="navbar navbar-dark px-4 py-3 shadow-sm">
+    <div class="container-fluid">
+        <a href="index.php" class="navbar-brand fw-bold"><i class="bi bi-trophy-fill text-warning me-2"></i>ProSports Arena</a>
+        <div class="d-flex align-items-center gap-3">
+            <a href="profile.php" class="d-flex align-items-center gap-2 text-white text-decoration-none" title="Edit Profile">
+                <div class="avatar-circle"><?php echo strtoupper(substr($name, 0, 1)); ?></div>
+                <div class="d-none d-md-block">
+                    <div class="small fw-semibold lh-1"><?php echo htmlspecialchars($name); ?> <i class="bi bi-pencil-square small opacity-75"></i></div>
+                    <span class="badge bg-secondary" style="font-size: 10px;"><?php echo ucfirst($role); ?></span>
+                </div>
+            </a>
+            <?php if ($role === 'player'): ?>
+                <a href="contact.php" class="btn btn-outline-info btn-sm rounded-pill px-3"><i class="bi bi-chat-dots me-1"></i>Contact Admin</a>
+            <?php endif; ?>
+            <a href="logout.php" class="btn btn-danger btn-sm rounded-pill px-3"><i class="bi bi-box-arrow-right me-1"></i>Logout</a>
+        </div>
     </div>
 </nav>
 
-<div class="container mt-4">
-    <?php echo $msg; ?>
+<div class="container mt-4 mb-5">
 
-    <?php if ($role == 'admin'): ?>
-    <div class="card p-3 mb-4 shadow-sm">
-        <h5>Add New Sports Event / Tournament</h5>
-        <form method="POST" class="row g-2">
-            <div class="col-md-3"><input type="text" name="event_name" placeholder="Tournament Name" class="form-control" required></div>
-            <div class="col-md-3"><input type="text" name="sport_type" placeholder="Sport (Cricket/Football)" class="form-control" required></div>
-            <div class="col-md-2"><input type="date" name="event_date" class="form-control" required></div>
-            <div class="col-md-2"><input type="text" name="venue" placeholder="Venue/Ground" class="form-control" required></div>
-            <div class="col-md-2"><button type="submit" name="add_event" class="btn btn-primary w-100">Add Event</button></div>
-        </form>
-    </div>
-    <?php endif; ?>
+    <?php if ($role === 'admin'): ?>
+        <?php
+        $total_players = mysqli_fetch_assoc(mysqli_query($conn, "SELECT COUNT(*) as total FROM users WHERE role='player'"))['total'];
+        $total_events  = mysqli_fetch_assoc(mysqli_query($conn, "SELECT COUNT(*) as total FROM events"))['total'];
+        $pending_reqs  = mysqli_fetch_assoc(mysqli_query($conn, "SELECT COUNT(*) as total FROM registrations WHERE LOWER(status)='pending'"))['total'];
+        $unread_msgs   = mysqli_fetch_assoc(mysqli_query($conn, "SELECT COUNT(*) as total FROM messages WHERE LOWER(status)='pending'"))['total'];
+        ?>
 
-    <h4>Upcoming Sports Events</h4>
-    <table class="table table-bordered table-striped bg-white shadow-sm">
-        <thead class="table-dark">
-            <tr>
-                <th>Event Name</th>
-                <th>Sport</th>
-                <th>Date</th>
-                <th>Venue</th>
-                <th>Action</th>
-            </tr>
-        </thead>
-        <tbody>
-            <?php while ($row = mysqli_fetch_assoc($events)): ?>
-            <tr>
-                <td><?php echo htmlspecialchars($row['event_name']); ?></td>
-                <td><?php echo htmlspecialchars($row['sport_type']); ?></td>
-                <td><?php echo htmlspecialchars($row['event_date']); ?></td>
-                <td><?php echo htmlspecialchars($row['venue']); ?></td>
-                <td>
-                    <?php if ($role == 'player'): ?>
-                        <?php if (isset($joined_events[$row['id']])): ?>
-                            <span class="badge bg-secondary">
-                                Joined (<?php echo ucfirst($joined_events[$row['id']]); ?>)
-                            </span>
-                        <?php else: ?>
-                            <a href="?join_id=<?php echo $row['id']; ?>" class="btn btn-sm btn-success">Join Event</a>
-                        <?php endif; ?>
-                    <?php else: ?>
-                        <span class="badge bg-info text-dark">Admin View</span>
-                    <?php endif; ?>
-                </td>
-            </tr>
-            <?php endwhile; ?>
-        </tbody>
-    </table>
+        <div class="row g-3 mb-4">
+            <div class="col-md-3">
+                <div class="card kpi-card bg-grad-blue p-3 shadow-sm">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div><p class="mb-1 small opacity-75">Total Players</p><h2 class="fw-bold mb-0"><?php echo $total_players; ?></h2></div>
+                        <i class="bi bi-people-fill fs-1 opacity-50"></i>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card kpi-card bg-grad-green p-3 shadow-sm">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div><p class="mb-1 small opacity-75">Tournaments</p><h2 class="fw-bold mb-0"><?php echo $total_events; ?></h2></div>
+                        <i class="bi bi-trophy-fill fs-1 opacity-50"></i>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card kpi-card bg-grad-orange p-3 shadow-sm">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div><p class="mb-1 small opacity-75">Pending Joins</p><h2 class="fw-bold mb-0"><?php echo $pending_reqs; ?></h2></div>
+                        <i class="bi bi-hourglass-split fs-1 opacity-50"></i>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card kpi-card bg-grad-red p-3 shadow-sm">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div><p class="mb-1 small opacity-75">New Inquiries</p><h2 class="fw-bold mb-0"><?php echo $unread_msgs; ?></h2></div>
+                        <i class="bi bi-envelope-exclamation-fill fs-1 opacity-50"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
 
-    <?php if ($role == 'admin'): ?>
-    <h4 class="mt-5">Player Event Registrations</h4>
-    <table class="table table-bordered table-striped bg-white shadow-sm">
-        <thead class="table-dark">
-            <tr>
-                <th>Player Name</th>
-                <th>Email</th>
-                <th>Event Name</th>
-                <th>Status</th>
-                <th>Action</th>
-            </tr>
-        </thead>
-        <tbody>
-            <?php
-            $regs = mysqli_query($conn, "SELECT registrations.id, users.full_name, users.email, events.event_name, registrations.status 
-                                         FROM registrations 
-                                         JOIN users ON registrations.user_id = users.id 
-                                         JOIN events ON registrations.event_id = events.id");
-            while ($reg = mysqli_fetch_assoc($regs)):
-            ?>
-            <tr>
-                <td><?php echo htmlspecialchars($reg['full_name']); ?></td>
-                <td><?php echo htmlspecialchars($reg['email']); ?></td>
-                <td><?php echo htmlspecialchars($reg['event_name']); ?></td>
-                <td>
-                    <?php if ($reg['status'] == 'approved'): ?>
-                        <span class="badge bg-success">Approved</span>
-                    <?php else: ?>
-                        <span class="badge bg-warning text-dark">Pending</span>
-                    <?php endif; ?>
-                </td>
-                <td>
-                    <?php if ($reg['status'] == 'pending'): ?>
-                        <a href="?approve_id=<?php echo $reg['id']; ?>" class="btn btn-sm btn-primary">Approve</a>
-                    <?php else: ?>
-                        <span class="text-muted">Done</span>
-                    <?php endif; ?>
-                </td>
-            </tr>
-            <?php endwhile; ?>
-        </tbody>
-    </table>
+        <div class="row g-4">
+            <div class="col-md-4">
+                <div class="card card-modern mb-4">
+                    <div class="card-header bg-primary text-white py-3"><i class="bi bi-plus-circle me-2"></i>Create New Tournament</div>
+                    <div class="card-body">
+                        <form method="POST">
+                            <div class="mb-3">
+                                <label class="form-label small fw-semibold">Tournament Name</label>
+                                <input type="text" name="event_name" class="form-control rounded-3" placeholder="e.g., Inter-Dept Football Cup" required>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label small fw-semibold">Date</label>
+                                <input type="date" name="event_date" class="form-control rounded-3" required>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label small fw-semibold">Venue</label>
+                                <input type="text" name="venue" class="form-control rounded-3" placeholder="e.g., Central Stadium" required>
+                            </div>
+                            <button type="submit" name="create_event" class="btn btn-primary w-100 rounded-pill py-2 fw-semibold">
+                                <i class="bi bi-send-fill me-1"></i> Publish & Notify Players
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-8">
+                <div class="card card-modern mb-4">
+                    <div class="card-header bg-dark text-white py-3 d-flex justify-content-between align-items-center">
+                        <span><i class="bi bi-calendar-check me-2"></i>Manage Tournaments</span>
+                        <input type="text" id="searchInput" class="form-control form-control-sm w-50 rounded-pill px-3" placeholder="Search tournament or venue...">
+                    </div>
+                    <div class="card-body table-responsive">
+                        <table class="table table-hover align-middle" id="tournamentTable">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Tournament</th>
+                                    <th>Date</th>
+                                    <th>Venue</th>
+                                    <th>Joined</th>
+                                    <th>Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php
+                                $events = mysqli_query($conn, "SELECT * FROM events ORDER BY event_date ASC");
+                                while ($ev = mysqli_fetch_assoc($events)):
+                                    $eid = $ev['id'];
+                                    $joined_count = mysqli_fetch_assoc(mysqli_query($conn, "SELECT COUNT(*) as c FROM registrations WHERE event_id='$eid' AND LOWER(status)='approved'"))['c'];
+                                ?>
+                                    <tr>
+                                        <td class="fw-semibold"><?php echo htmlspecialchars($ev['event_name']); ?></td>
+                                        <td><?php echo date('d M, Y', strtotime($ev['event_date'])); ?></td>
+                                        <td><i class="bi bi-geo-alt text-danger me-1"></i><?php echo htmlspecialchars($ev['venue']); ?></td>
+                                        <td><span class="badge bg-info text-dark rounded-pill"><?php echo $joined_count; ?> Players</span></td>
+                                        <td>
+                                            <button onclick="confirmDelete(<?php echo $ev['id']; ?>)" class="btn btn-outline-danger btn-sm rounded-pill">
+                                                <i class="bi bi-trash"></i> Delete
+                                            </button>
+                                        </td>
+                                    </tr>
+                                <?php endwhile; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card card-modern mb-4">
+            <div class="card-header bg-secondary text-white py-3"><i class="bi bi-person-check-fill me-2"></i>Player Join Requests</div>
+            <div class="card-body table-responsive">
+                <table class="table table-hover align-middle">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Player Name</th>
+                            <th>Tournament</th>
+                            <th>Status</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php
+                        $reqs = mysqli_query($conn, "SELECT registrations.id, users.full_name, events.event_name, registrations.status 
+                                                     FROM registrations 
+                                                     JOIN users ON registrations.user_id = users.id 
+                                                     JOIN events ON registrations.event_id = events.id");
+                        while ($r = mysqli_fetch_assoc($reqs)):
+                            $status_lower = strtolower($r['status']);
+                        ?>
+                            <tr>
+                                <td class="fw-semibold"><?php echo htmlspecialchars($r['full_name']); ?></td>
+                                <td><?php echo htmlspecialchars($r['event_name']); ?></td>
+                                <td>
+                                    <span class="badge rounded-pill bg-<?php echo ($status_lower == 'approved') ? 'success' : 'warning text-dark'; ?>">
+                                        <?php echo ucfirst($status_lower); ?>
+                                    </span>
+                                </td>
+                                <td>
+                                    <?php if ($status_lower == 'pending'): ?>
+                                        <a href="dashboard.php?approve_id=<?php echo $r['id']; ?>" class="btn btn-success btn-sm rounded-pill px-3">
+                                            <i class="bi bi-check-lg"></i> Approve
+                                        </a>
+                                    <?php else: ?>
+                                        <span class="text-success small fw-semibold"><i class="bi bi-check-circle-fill"></i> Approved</span>
+                                    <?php endif; ?>
+                                </td>
+                            </tr>
+                        <?php endwhile; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="card card-modern">
+            <div class="card-header bg-dark text-white py-3"><i class="bi bi-chat-left-text-fill me-2"></i>Player Inquiries (Contact Us Messages)</div>
+            <div class="card-body">
+                <?php
+                $all_msgs = mysqli_query($conn, "SELECT messages.*, users.full_name, users.email FROM messages JOIN users ON messages.user_id = users.id ORDER BY messages.created_at DESC");
+                if (mysqli_num_rows($all_msgs) > 0):
+                    while ($m = mysqli_fetch_assoc($all_msgs)):
+                        $msg_status = strtolower($m['status']);
+                    ?>
+                        <div class="border p-3 mb-3 rounded-4 bg-white">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <div>
+                                    <strong><?php echo htmlspecialchars($m['full_name']); ?></strong> <span class="text-muted small">(<?php echo $m['email']; ?>)</span>
+                                    <div class="text-primary small fw-semibold"><?php echo htmlspecialchars($m['subject']); ?></div>
+                                </div>
+                                <span class="badge rounded-pill bg-<?php echo ($msg_status == 'replied') ? 'success' : 'warning text-dark'; ?>"><?php echo ucfirst($msg_status); ?></span>
+                            </div>
+                            <p class="mt-2 mb-2 text-secondary"><?php echo htmlspecialchars($m['message']); ?></p>
+                            <form method="POST" class="d-flex gap-2">
+                                <input type="hidden" name="msg_id" value="<?php echo $m['id']; ?>">
+                                <input type="text" name="admin_reply" class="form-control rounded-pill" placeholder="Write reply to player..." value="<?php echo htmlspecialchars($m['admin_reply'] ?? ''); ?>" required>
+                                <button type="submit" name="reply_message" class="btn btn-success btn-sm rounded-pill px-4">Reply</button>
+                            </form>
+                        </div>
+                    <?php endwhile;
+                else: ?>
+                    <p class="text-muted mb-0">No inquiries from players yet.</p>
+                <?php endif; ?>
+            </div>
+        </div>
+
+    <?php else: ?>
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <h4 class="fw-bold mb-0"><i class="bi bi-trophy text-primary me-2"></i>Upcoming Tournaments</h4>
+            <div class="d-flex gap-2">
+                <input type="text" id="searchInput" class="form-control rounded-pill px-3" placeholder="Search tournament...">
+                <a href="contact.php" class="btn btn-primary rounded-pill px-4 text-nowrap"><i class="bi bi-question-circle me-1"></i>Ask Admin</a>
+            </div>
+        </div>
+
+        <div class="card card-modern">
+            <div class="card-body table-responsive">
+                <table class="table table-hover align-middle" id="tournamentTable">
+                    <thead class="table-dark">
+                        <tr>
+                            <th>Tournament Name</th>
+                            <th>Date</th>
+                            <th>Venue</th>
+                            <th>Status</th>
+                            <th>Action / Match Pass</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php
+                        $events = mysqli_query($conn, "SELECT * FROM events ORDER BY event_date ASC");
+                        while ($ev = mysqli_fetch_assoc($events)):
+                            $ev_id = $ev['id'];
+                            $reg_check = mysqli_query($conn, "SELECT id, status FROM registrations WHERE user_id = '$user_id' AND event_id = '$ev_id'");
+                            $reg_data  = mysqli_fetch_assoc($reg_check);
+                            $p_status  = $reg_data ? strtolower($reg_data['status']) : '';
+                        ?>
+                            <tr>
+                                <td class="fw-semibold"><?php echo htmlspecialchars($ev['event_name']); ?></td>
+                                <td><?php echo date('d M, Y', strtotime($ev['event_date'])); ?></td>
+                                <td><i class="bi bi-geo-alt-fill text-danger me-1"></i><?php echo htmlspecialchars($ev['venue']); ?></td>
+                                <td>
+                                    <?php if ($reg_data): ?>
+                                        <span class="badge rounded-pill bg-<?php echo ($p_status == 'approved') ? 'success' : 'warning text-dark'; ?>">
+                                            <?php echo ucfirst($p_status); ?>
+                                        </span>
+                                    <?php else: ?>
+                                        <span class="badge rounded-pill bg-light text-dark border">Open</span>
+                                    <?php endif; ?>
+                                </td>
+                                <td>
+                                    <?php if ($reg_data): ?>
+                                        <?php if ($p_status == 'approved'): ?>
+                                            <button class="btn btn-outline-primary btn-sm rounded-pill px-3"
+                                                    data-bs-toggle="modal" data-bs-target="#passModal"
+                                                    onclick="showPass('<?php echo htmlspecialchars($name, ENT_QUOTES); ?>', '<?php echo htmlspecialchars($ev['event_name'], ENT_QUOTES); ?>', '<?php echo date('d M, Y', strtotime($ev['event_date'])); ?>', '<?php echo htmlspecialchars($ev['venue'], ENT_QUOTES); ?>', 'PASS-<?php echo $reg_data['id']; ?>')">
+                                                <i class="bi bi-ticket-perforated-fill me-1"></i> View Entry Pass
+                                            </button>
+                                        <?php else: ?>
+                                            <span class="text-muted small">Awaiting Approval</span>
+                                        <?php endif; ?>
+                                    <?php else: ?>
+                                        <a href="dashboard.php?join_event=<?php echo $ev['id']; ?>" class="btn btn-success btn-sm rounded-pill px-3">
+                                            <i class="bi bi-plus-circle me-1"></i> Join Now
+                                        </a>
+                                    <?php endif; ?>
+                                </td>
+                            </tr>
+                        <?php endwhile; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="modal fade" id="passModal" tabindex="-1">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content rounded-4 border-0 shadow">
+                    <div class="modal-header bg-primary text-white rounded-top-4">
+                        <h5 class="modal-title fw-bold"><i class="bi bi-ticket-detailed me-2"></i>Official Player Entry Pass</h5>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body p-4">
+                        <div class="pass-ticket p-4 text-center">
+                            <span class="badge bg-success mb-2 px-3 py-1 rounded-pill">VERIFIED ENTRY</span>
+                            <h4 class="fw-bold text-dark mb-1" id="passEvent"></h4>
+                            <p class="text-muted small mb-3" id="passId"></p>
+                            <hr>
+                            <div class="text-start">
+                                <p class="mb-1"><strong>Player:</strong> <span id="passPlayer"></span></p>
+                                <p class="mb-1"><strong>Date:</strong> <span id="passDate"></span></p>
+                                <p class="mb-0"><strong>Venue:</strong> <span id="passVenue"></span></p>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer border-0">
+                        <button onclick="window.print()" class="btn btn-primary rounded-pill px-4"><i class="bi bi-printer me-1"></i> Print Pass</button>
+                    </div>
+                </div>
+            </div>
+        </div>
     <?php endif; ?>
 </div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+    <?php if (!empty($alert)) echo $alert; ?>
+
+    function confirmDelete(id) {
+        Swal.fire({
+            title: 'Delete Tournament?',
+            text: "This action cannot be undone!",
+            icon: 'warning',
+            showCancelButton: true,
+            confirmButtonColor: '#d33',
+            confirmButtonText: 'Yes, delete it!'
+        }).then((result) => {
+            if (result.isConfirmed) {
+                window.location.href = 'dashboard.php?delete_event=' + id;
+            }
+        });
+    }
+
+    function showPass(player, eventName, date, venue, passId) {
+        document.getElementById('passPlayer').innerText = player;
+        document.getElementById('passEvent').innerText  = eventName;
+        document.getElementById('passDate').innerText   = date;
+        document.getElementById('passVenue').innerText  = venue;
+        document.getElementById('passId').innerText     = 'Pass ID: #' + passId;
+    }
+
+    const searchInput = document.getElementById('searchInput');
+    if (searchInput) {
+        searchInput.addEventListener('keyup', function() {
+            const filter = this.value.toLowerCase();
+            const rows = document.querySelectorAll('#tournamentTable tbody tr');
+            rows.forEach(row => {
+                const text = row.innerText.toLowerCase();
+                row.style.display = text.includes(filter) ? '' : 'none';
+            });
+        });
+    }
+</script>
 </body>
 </html>
