@@ -71,6 +71,7 @@ if ($role === 'player' && isset($_GET['join_event'])) {
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <style>
+        html { scroll-behavior: smooth; }
         body { font-family: 'Plus Jakarta Sans', sans-serif; background-color: #f4f6fb; color: #1e293b; }
         h1, h2, h3, h4, h5, .navbar-brand { font-family: 'Outfit', sans-serif; letter-spacing: 0.3px; }
         .navbar { background: linear-gradient(90deg, #1e1b4b, #312e81); }
@@ -79,8 +80,8 @@ if ($role === 'player' && isset($_GET['join_event'])) {
             background: #6366f1; color: white; font-weight: 600;
             display: inline-flex; align-items: center; justify-content: center;
         }
-        .kpi-card { border: none; border-radius: 16px; color: white; transition: 0.25s; }
-        .kpi-card:hover { transform: translateY(-4px); }
+        .kpi-card { border: none; border-radius: 16px; color: white; transition: 0.25s; cursor: pointer; }
+        .kpi-card:hover { transform: translateY(-4px); box-shadow: 0 8px 20px rgba(0,0,0,0.12) !important; }
         .bg-grad-blue   { background: linear-gradient(135deg, #4f46e5, #7c3aed); }
         .bg-grad-green  { background: linear-gradient(135deg, #059669, #10b981); }
         .bg-grad-orange { background: linear-gradient(135deg, #d97706, #f59e0b); }
@@ -92,7 +93,7 @@ if ($role === 'player' && isset($_GET['join_event'])) {
 </head>
 <body>
 
-<nav class="navbar navbar-dark px-4 py-3 shadow-sm">
+<nav class="navbar navbar-dark px-4 py-3 shadow-sm sticky-top">
     <div class="container-fluid">
         <a href="index.php" class="navbar-brand fw-bold"><i class="bi bi-trophy-fill text-warning me-2"></i>ProSports Arena</a>
         <div class="d-flex align-items-center gap-3">
@@ -103,6 +104,7 @@ if ($role === 'player' && isset($_GET['join_event'])) {
                     <span class="badge bg-secondary" style="font-size: 10px;"><?php echo ucfirst($role); ?></span>
                 </div>
             </a>
+
             <?php if ($role === 'player'): 
                 $notif_q    = mysqli_query($conn, "SELECT * FROM messages WHERE user_id = '$user_id' AND admin_reply IS NOT NULL AND admin_reply != '' ORDER BY id DESC");
                 $unread_q   = mysqli_query($conn, "SELECT COUNT(*) AS cnt FROM messages WHERE user_id = '$user_id' AND admin_reply IS NOT NULL AND admin_reply != '' AND is_read = 0");
@@ -117,7 +119,21 @@ if ($role === 'player' && isset($_GET['join_event'])) {
                     <?php endif; ?>
                 </button>
                 <a href="contact.php" class="btn btn-outline-info btn-sm rounded-pill px-3"><i class="bi bi-chat-dots me-1"></i>Contact Admin</a>
+            <?php else: 
+                $adm_pending_reqs = mysqli_fetch_assoc(mysqli_query($conn, "SELECT COUNT(*) as total FROM registrations WHERE LOWER(status)='pending'"))['total'];
+                $adm_unread_msgs  = mysqli_fetch_assoc(mysqli_query($conn, "SELECT COUNT(*) as total FROM messages WHERE LOWER(status)='pending'"))['total'];
+                $adm_notif_total  = $adm_pending_reqs + $adm_unread_msgs;
+            ?>
+                <button type="button" class="btn btn-outline-light btn-sm rounded-pill position-relative px-3" data-bs-toggle="modal" data-bs-target="#adminNotifModal" title="Notifications">
+                    <i class="bi bi-bell-fill"></i>
+                    <?php if ($adm_notif_total > 0): ?>
+                        <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger">
+                            <?php echo $adm_notif_total; ?>
+                        </span>
+                    <?php endif; ?>
+                </button>
             <?php endif; ?>
+
             <a href="logout.php" class="btn btn-danger btn-sm rounded-pill px-3"><i class="bi bi-box-arrow-right me-1"></i>Logout</a>
         </div>
     </div>
@@ -135,40 +151,48 @@ if ($role === 'player' && isset($_GET['join_event'])) {
 
         <div class="row g-3 mb-4">
             <div class="col-md-3">
-                <div class="card kpi-card bg-grad-blue p-3 shadow-sm">
-                    <div class="d-flex justify-content-between align-items-center">
-                        <div><p class="mb-1 small opacity-75">Total Players</p><h2 class="fw-bold mb-0"><?php echo $total_players; ?></h2></div>
-                        <i class="bi bi-people-fill fs-1 opacity-50"></i>
+                <a href="#joinRequestsSection" class="text-decoration-none">
+                    <div class="card kpi-card bg-grad-blue p-3 shadow-sm">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <div><p class="mb-1 small opacity-75">Total Players</p><h2 class="fw-bold mb-0"><?php echo $total_players; ?></h2></div>
+                            <i class="bi bi-people-fill fs-1 opacity-50"></i>
+                        </div>
                     </div>
-                </div>
+                </a>
             </div>
             <div class="col-md-3">
-                <div class="card kpi-card bg-grad-green p-3 shadow-sm">
-                    <div class="d-flex justify-content-between align-items-center">
-                        <div><p class="mb-1 small opacity-75">Tournaments</p><h2 class="fw-bold mb-0"><?php echo $total_events; ?></h2></div>
-                        <i class="bi bi-trophy-fill fs-1 opacity-50"></i>
+                <a href="#tournamentsSection" class="text-decoration-none">
+                    <div class="card kpi-card bg-grad-green p-3 shadow-sm">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <div><p class="mb-1 small opacity-75">Tournaments</p><h2 class="fw-bold mb-0"><?php echo $total_events; ?></h2></div>
+                            <i class="bi bi-trophy-fill fs-1 opacity-50"></i>
+                        </div>
                     </div>
-                </div>
+                </a>
             </div>
             <div class="col-md-3">
-                <div class="card kpi-card bg-grad-orange p-3 shadow-sm">
-                    <div class="d-flex justify-content-between align-items-center">
-                        <div><p class="mb-1 small opacity-75">Pending Joins</p><h2 class="fw-bold mb-0"><?php echo $pending_reqs; ?></h2></div>
-                        <i class="bi bi-hourglass-split fs-1 opacity-50"></i>
+                <a href="#joinRequestsSection" class="text-decoration-none">
+                    <div class="card kpi-card bg-grad-orange p-3 shadow-sm">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <div><p class="mb-1 small opacity-75">Pending Joins</p><h2 class="fw-bold mb-0"><?php echo $pending_reqs; ?></h2></div>
+                            <i class="bi bi-hourglass-split fs-1 opacity-50"></i>
+                        </div>
                     </div>
-                </div>
+                </a>
             </div>
             <div class="col-md-3">
-                <div class="card kpi-card bg-grad-red p-3 shadow-sm">
-                    <div class="d-flex justify-content-between align-items-center">
-                        <div><p class="mb-1 small opacity-75">New Inquiries</p><h2 class="fw-bold mb-0"><?php echo $unread_msgs; ?></h2></div>
-                        <i class="bi bi-envelope-exclamation-fill fs-1 opacity-50"></i>
+                <a href="#inquiriesSection" class="text-decoration-none">
+                    <div class="card kpi-card bg-grad-red p-3 shadow-sm">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <div><p class="mb-1 small opacity-75">New Inquiries</p><h2 class="fw-bold mb-0"><?php echo $unread_msgs; ?></h2></div>
+                            <i class="bi bi-envelope-exclamation-fill fs-1 opacity-50"></i>
+                        </div>
                     </div>
-                </div>
+                </a>
             </div>
         </div>
 
-        <div class="row g-4">
+        <div class="row g-4" id="tournamentsSection">
             <div class="col-md-4">
                 <div class="card card-modern mb-4">
                     <div class="card-header bg-primary text-white py-3"><i class="bi bi-plus-circle me-2"></i>Create New Tournament</div>
@@ -237,7 +261,7 @@ if ($role === 'player' && isset($_GET['join_event'])) {
             </div>
         </div>
 
-        <div class="card card-modern mb-4">
+        <div class="card card-modern mb-4" id="joinRequestsSection">
             <div class="card-header bg-secondary text-white py-3"><i class="bi bi-person-check-fill me-2"></i>Player Join Requests</div>
             <div class="card-body table-responsive">
                 <table class="table table-hover align-middle">
@@ -282,7 +306,7 @@ if ($role === 'player' && isset($_GET['join_event'])) {
             </div>
         </div>
 
-        <div class="card card-modern">
+        <div class="card card-modern" id="inquiriesSection">
             <div class="card-header bg-dark text-white py-3"><i class="bi bi-chat-left-text-fill me-2"></i>Player Inquiries (Contact Us Messages)</div>
             <div class="card-body">
                 <?php
@@ -310,6 +334,72 @@ if ($role === 'player' && isset($_GET['join_event'])) {
                 else: ?>
                     <p class="text-muted mb-0">No inquiries from players yet.</p>
                 <?php endif; ?>
+            </div>
+        </div>
+
+        <!-- Interactive Admin Notification Modal -->
+        <div class="modal fade" id="adminNotifModal" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+                <div class="modal-content rounded-4 border-0 shadow-lg">
+                    <div class="modal-header text-white rounded-top-4" style="background: linear-gradient(90deg, #1e1b4b, #312e81);">
+                        <h5 class="modal-title fw-bold"><i class="bi bi-bell-fill text-warning me-2"></i>Admin Notifications (<?php echo $adm_notif_total; ?>)</h5>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body p-3">
+                        <h6 class="fw-bold text-dark mb-2"><i class="bi bi-person-plus-fill text-warning me-1"></i> Pending Join Requests (<?php echo $pending_reqs; ?>)</h6>
+                        <?php
+                        $modal_reqs = mysqli_query($conn, "SELECT registrations.id, users.full_name, events.event_name 
+                                                           FROM registrations 
+                                                           JOIN users ON registrations.user_id = users.id 
+                                                           JOIN events ON registrations.event_id = events.id 
+                                                           WHERE LOWER(registrations.status) = 'pending'");
+                        if (mysqli_num_rows($modal_reqs) > 0):
+                            while ($mr = mysqli_fetch_assoc($modal_reqs)):
+                        ?>
+                            <div class="d-flex justify-content-between align-items-center p-2 mb-2 rounded-3 border bg-light">
+                                <div>
+                                    <div class="fw-semibold small text-dark"><?php echo htmlspecialchars($mr['full_name']); ?></div>
+                                    <div class="text-muted" style="font-size: 12px;">Wants to join: <strong><?php echo htmlspecialchars($mr['event_name']); ?></strong></div>
+                                </div>
+                                <a href="dashboard.php?approve_id=<?php echo $mr['id']; ?>" class="btn btn-success btn-sm rounded-pill px-3">
+                                    <i class="bi bi-check-lg"></i> Approve
+                                </a>
+                            </div>
+                        <?php
+                            endwhile;
+                        else:
+                        ?>
+                            <p class="small text-muted mb-3">No pending join requests.</p>
+                        <?php endif; ?>
+
+                        <hr>
+
+                        <h6 class="fw-bold text-dark mb-2"><i class="bi bi-envelope-exclamation-fill text-danger me-1"></i> Unanswered Player Inquiries (<?php echo $unread_msgs; ?>)</h6>
+                        <?php
+                        $modal_msgs = mysqli_query($conn, "SELECT messages.id, messages.subject, users.full_name 
+                                                           FROM messages 
+                                                           JOIN users ON messages.user_id = users.id 
+                                                           WHERE LOWER(messages.status) = 'pending'");
+                        if (mysqli_num_rows($modal_msgs) > 0):
+                            while ($mm = mysqli_fetch_assoc($modal_msgs)):
+                        ?>
+                            <div class="d-flex justify-content-between align-items-center p-2 mb-2 rounded-3 border bg-light">
+                                <div>
+                                    <div class="fw-semibold small text-dark"><?php echo htmlspecialchars($mm['full_name']); ?></div>
+                                    <div class="text-muted" style="font-size: 12px;"><?php echo htmlspecialchars($mm['subject']); ?></div>
+                                </div>
+                                <button type="button" class="btn btn-primary btn-sm rounded-pill px-3" data-bs-dismiss="modal" onclick="document.getElementById('inquiriesSection').scrollIntoView({behavior: 'smooth'});">
+                                    Reply
+                                </button>
+                            </div>
+                        <?php
+                            endwhile;
+                        else:
+                        ?>
+                            <p class="small text-muted mb-0">No unanswered inquiries.</p>
+                        <?php endif; ?>
+                    </div>
+                </div>
             </div>
         </div>
 
