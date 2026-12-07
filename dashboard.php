@@ -44,7 +44,7 @@ if ($role === 'admin') {
     if (isset($_POST['reply_message'])) {
         $msg_id = intval($_POST['msg_id']);
         $reply  = mysqli_real_escape_string($conn, $_POST['admin_reply']);
-        mysqli_query($conn, "UPDATE messages SET admin_reply = '$reply', status = 'Replied' WHERE id = '$msg_id'");
+        mysqli_query($conn, "UPDATE messages SET admin_reply = '$reply', status = 'Replied', is_read = 0 WHERE id = '$msg_id'");
         $alert = "Swal.fire('Sent!', 'Reply has been sent to the player.', 'success');";
     }
 }
@@ -70,7 +70,7 @@ if ($role === 'player' && isset($_GET['join_event'])) {
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
- <style>
+    <style>
         body { font-family: 'Plus Jakarta Sans', sans-serif; background-color: #f4f6fb; color: #1e293b; }
         h1, h2, h3, h4, h5, .navbar-brand { font-family: 'Outfit', sans-serif; letter-spacing: 0.3px; }
         .navbar { background: linear-gradient(90deg, #1e1b4b, #312e81); }
@@ -103,7 +103,19 @@ if ($role === 'player' && isset($_GET['join_event'])) {
                     <span class="badge bg-secondary" style="font-size: 10px;"><?php echo ucfirst($role); ?></span>
                 </div>
             </a>
-            <?php if ($role === 'player'): ?>
+            <?php if ($role === 'player'): 
+                $notif_q    = mysqli_query($conn, "SELECT * FROM messages WHERE user_id = '$user_id' AND admin_reply IS NOT NULL AND admin_reply != '' ORDER BY id DESC");
+                $unread_q   = mysqli_query($conn, "SELECT COUNT(*) AS cnt FROM messages WHERE user_id = '$user_id' AND admin_reply IS NOT NULL AND admin_reply != '' AND is_read = 0");
+                $unread_cnt = mysqli_fetch_assoc($unread_q)['cnt'] ?? 0;
+            ?>
+                <button type="button" class="btn btn-outline-light btn-sm rounded-pill position-relative px-3" data-bs-toggle="modal" data-bs-target="#replyNotifModal" title="Admin Replies">
+                    <i class="bi bi-bell-fill"></i>
+                    <?php if ($unread_cnt > 0): ?>
+                        <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger">
+                            <?php echo $unread_cnt; ?>
+                        </span>
+                    <?php endif; ?>
+                </button>
                 <a href="contact.php" class="btn btn-outline-info btn-sm rounded-pill px-3"><i class="bi bi-chat-dots me-1"></i>Contact Admin</a>
             <?php endif; ?>
             <a href="logout.php" class="btn btn-danger btn-sm rounded-pill px-3"><i class="bi bi-box-arrow-right me-1"></i>Logout</a>
@@ -368,6 +380,7 @@ if ($role === 'player' && isset($_GET['join_event'])) {
             </div>
         </div>
 
+        <!-- Entry Pass Modal with QR Code -->
         <div class="modal fade" id="passModal" tabindex="-1">
             <div class="modal-dialog modal-dialog-centered">
                 <div class="modal-content rounded-4 border-0 shadow">
@@ -386,10 +399,48 @@ if ($role === 'player' && isset($_GET['join_event'])) {
                                 <p class="mb-1"><strong>Date:</strong> <span id="passDate"></span></p>
                                 <p class="mb-0"><strong>Venue:</strong> <span id="passVenue"></span></p>
                             </div>
+                            <div class="mt-3 pt-3 border-top text-center">
+                                <img id="passQrImg" src="" alt="Entry Pass QR Code" class="p-2 bg-white rounded-3 border shadow-sm" width="130" height="130">
+                                <div class="small text-muted fw-semibold mt-2">
+                                    <i class="bi bi-qr-code-scan text-primary me-1"></i>Scan at Gate for Verification
+                                </div>
+                            </div>
                         </div>
                     </div>
                     <div class="modal-footer border-0">
                         <button onclick="window.print()" class="btn btn-primary rounded-pill px-4"><i class="bi bi-printer me-1"></i> Print Pass</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Admin Reply Notification Modal -->
+        <div class="modal fade" id="replyNotifModal" tabindex="-1">
+            <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+                <div class="modal-content rounded-4 border-0 shadow-lg">
+                    <div class="modal-header text-white rounded-top-4" style="background: linear-gradient(90deg, #1e1b4b, #312e81);">
+                        <h5 class="modal-title fw-bold"><i class="bi bi-bell-fill text-warning me-2"></i>Admin Replies</h5>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body p-3">
+                        <?php if (isset($notif_q) && mysqli_num_rows($notif_q) > 0): ?>
+                            <?php while ($m_rep = mysqli_fetch_assoc($notif_q)): ?>
+                                <div class="p-3 mb-3 rounded-3 border bg-light">
+                                    <div class="small text-muted"><strong>Subject:</strong> <?php echo htmlspecialchars($m_rep['subject']); ?></div>
+                                    <div class="small text-secondary mb-2"><strong>Your Query:</strong> <?php echo htmlspecialchars($m_rep['message']); ?></div>
+                                    <div class="p-2 bg-white rounded border-start border-4 border-primary">
+                                        <span class="badge bg-primary mb-1"><i class="bi bi-reply-fill"></i> Admin Reply</span>
+                                        <p class="mb-0 text-dark"><?php echo nl2br(htmlspecialchars($m_rep['admin_reply'])); ?></p>
+                                    </div>
+                                </div>
+                            <?php endwhile; ?>
+                            <?php mysqli_query($conn, "UPDATE messages SET is_read = 1 WHERE user_id = '$user_id' AND admin_reply IS NOT NULL"); ?>
+                        <?php else: ?>
+                            <div class="text-center py-4 text-muted">
+                                <i class="bi bi-inbox fs-1 d-block mb-2"></i>
+                                No replies from admin yet.
+                            </div>
+                        <?php endif; ?>
                     </div>
                 </div>
             </div>
@@ -422,6 +473,9 @@ if ($role === 'player' && isset($_GET['join_event'])) {
         document.getElementById('passDate').innerText   = date;
         document.getElementById('passVenue').innerText  = venue;
         document.getElementById('passId').innerText     = 'Pass ID: #' + passId;
+
+        const qrData = encodeURIComponent(`ProSports Arena | Pass: #${passId} | Player: ${player} | Event: ${eventName} | Date: ${date} | Status: VERIFIED`);
+        document.getElementById('passQrImg').src = `https://api.qrserver.com/v1/create-qr-code/?size=130x130&data=${qrData}`;
     }
 
     const searchInput = document.getElementById('searchInput');
